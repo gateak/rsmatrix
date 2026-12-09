@@ -56,12 +56,23 @@ if keys:
             os.write(p[1], keys.encode())
 pump(time.time() + 0.5)
 import json
-for pid, fd, out, buf, alive, chunks in procs:
+for p in procs:
     try:
-        os.kill(pid, signal.SIGKILL)
+        os.kill(p[0], signal.SIGKILL)
     except ProcessLookupError:
         pass
-    _, status = os.waitpid(pid, 0)
+# A dying process waits for its tty output to drain (macOS), so keep reading
+# every pty until each child has been reaped.
+status_of = {}
+while len(status_of) < len(procs):
+    for p in procs:
+        if p[0] not in status_of:
+            done, status = os.waitpid(p[0], os.WNOHANG)
+            if done:
+                status_of[p[0]] = status
+    pump(time.time() + 0.02)
+for pid, fd, out, buf, alive, chunks in procs:
+    status = status_of[pid]
     open(out, "wb").write(buf)
     json.dump(chunks, open(out + ".chunks.json", "w"))
     print(f"{out}: {len(buf)} bytes, wait status {status}")

@@ -1,4 +1,4 @@
-"""Feature checks for cmatrix-rs. usage: python3 -I feature_test.py PORT"""
+"""Feature checks for rsmatrix. usage: python3 -I feature_test.py PORT"""
 import json, os, subprocess, sys
 
 S = os.path.dirname(os.path.abspath(__file__))
@@ -75,7 +75,27 @@ before = {c[1] for row in f[len(f) // 2].grid for c in row if c[0] != " "}
 after = {c[1] for row in f[-1].grid for c in row if c[0] != " "}
 check(len(after) > len(before), f"key g: colors {len(before)} -> {len(after)}")
 
+# 4. Movie mode (--movie, 24-bit color): many fade shades, near-white heads,
+#    glyphs from the film set.
+os.environ["COLORTERM"] = "truecolor"
+run(3, "", ("movie", ["--movie"]))
+del os.environ["COLORTERM"]
+f = load_frames("movie")
+m = f[-3]
+lit = [c for row in m.grid for c in row if c[0] != " "]
+rgb = {tuple(int(c[1][k:k + 2], 16) for k in (1, 3, 5)) for c in lit if c[1] and len(c[1]) == 7}
+check(len(rgb) >= 10, f"--movie: {len(rgb)} distinct 24-bit shades")
+check(any(r > 180 and g > 230 for r, g, _ in rgb), "--movie: near-white heads")
+film = {chr(c) for c in range(0xFF66, 0xFF9E)} | set("0123456789Z:.\"=*+-<>¦|")
+check(lit and all(c[0] in film for c in lit), f"--movie: {len(lit)} glyphs, all from the film set")
+
+# 5. Runtime 'M' switches movie mode on.
+run(1.5, "M", ("key_M", []))
+f = load_frames("key_M")
+kana = lambda fr: sum(0xFF66 <= ord(c) <= 0xFF9D for c in fr.text())
+check(kana(f[len(f) // 2 - 3]) == 0 and kana(f[-1]) > 0, "key M: switches to movie mode")
+
 # Snapshot of the full-feature look for a visual check.
-open(os.path.join(OUT, "all_frame.html"), "w").write(fr["all"][N].html("cmatrix-rs -k -g -G"))
+open(os.path.join(OUT, "all_frame.html"), "w").write(fr["all"][N].html("rsmatrix -k -g -G"))
 print("FAILED:" if fails else "ALL PASS", fails or "")
 sys.exit(1 if fails else 0)

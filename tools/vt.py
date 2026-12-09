@@ -21,13 +21,13 @@ def xterm256(n):
 class Screen:
     def __init__(self, rows, cols):
         self.rows, self.cols = rows, cols
-        self.grid = [[(" ", None, False)] * cols for _ in range(rows)]
+        self.grid: list[list[tuple]] = [[(" ", None, False)] * cols for _ in range(rows)]
         self.y = self.x = 0
         self.top, self.bot = 0, rows - 1
         self.fg, self.bold = None, False
         self.pending = b""
 
-    def blank_line(self):
+    def blank_line(self) -> list[tuple]:
         return [(" ", None, False)] * self.cols
 
     def scroll_up(self):
@@ -62,6 +62,9 @@ class Screen:
             elif p == 38 and i + 2 < len(ps) and ps[i + 1] == 5:
                 self.fg = xterm256(ps[i + 2])
                 i += 2
+            elif p == 38 and i + 4 < len(ps) and ps[i + 1] == 2:
+                self.fg = "#%02x%02x%02x" % tuple(ps[i + 2:i + 5])
+                i += 4
             i += 1
 
     def csi(self, priv, params, final):
@@ -119,8 +122,19 @@ class Screen:
 
     TOKEN = re.compile(
         rb"\x1b\[([?>]?)([0-9;]*)([@-~])|\x1b[()][0-9A-Za-z]|\x1b([A-Za-z=>78])|"
-        rb"([\r\n\b\x07])|([\x00-\x06\x0e-\x1a\x1c-\x1f])|([\x20-\x7e]|[\xc0-\xf7][\x80-\xbf]+)"
+        rb"([\r\n\b\x07])|([\x00-\x06\x0e-\x1a\x1c-\x1f])|"
+        rb"([\x20-\x7e]|[\xc0-\xdf][\x80-\xbf]|[\xe0-\xef][\x80-\xbf]{2}|[\xf0-\xf7][\x80-\xbf]{3})"
     )
+
+    @staticmethod
+    def incomplete(rest):
+        """Whether `rest` could be the start of an escape code or UTF-8
+        character whose remaining bytes haven't arrived yet."""
+        lead = rest[0]
+        if lead == 0x1b:
+            return len(rest) < 32
+        need = 2 if 0xC0 <= lead <= 0xDF else 3 if 0xE0 <= lead <= 0xEF else 4 if 0xF0 <= lead <= 0xF7 else 0
+        return len(rest) < need and all(0x80 <= b <= 0xBF for b in rest[1:])
 
     def feed(self, data):
         data = self.pending + data
@@ -128,8 +142,10 @@ class Screen:
         while pos < len(data):
             m = self.TOKEN.match(data, pos)
             if not m:
-                if data[pos] == 0x1b or data[pos] >= 0xc0:
-                    break  # incomplete sequence: wait for more bytes
+                if self.incomplete(data[pos:]):
+                    break  # a sequence split across reads: wait for the rest
+                if data[pos] >= 0x80:
+                    self.put("�")  # invalid UTF-8
                 pos += 1
                 continue
             pos = m.end()
@@ -183,7 +199,7 @@ class Screen:
                "pre{font:15px/1.15 Menlo,monospace;color:#ccc;margin:0}</style><pre>"]
         for row in self.grid:
             for ch, fg, bold in row:
-                ch = {"<": "&lt;", ">": "&gt;", "&": "&amp;"}.get(ch[0], ch[0])
+                ch = {"<": "&lt;", ">": "&gt;", "&": "&amp;"}.get(ch[0]) or ch[0]
                 style = (f"color:{fg};" if fg else "") + ("font-weight:bold;" if bold else "")
                 out.append(f"<span style='{style}'>{ch}</span>" if style else ch)
             out.append("\n")
