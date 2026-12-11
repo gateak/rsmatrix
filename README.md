@@ -73,8 +73,7 @@ The terminal can't mirror the characters as the film does, or make them
 glow.
 
 In 24-bit color it sends about 12 KB per frame at 110×36, about 2.5 times
-the 256-color mode. The picture at the top is a frame from a capture
-(`screenshots/movie.html`).
+the 256-color mode. The picture at the top is a frame from a capture.
 
 All original flags and keys work as before: `-abBcfhlLnorsmxV -u -C`, and
 the keys `q a b B n m r p P L 0-9 ! @ # $ % ^ &`.
